@@ -8,9 +8,17 @@ import { get, type DB } from "./index";
 
 export async function ensureAdmin(db: DB) {
   if (userCount(db) > 0) return;
-  const password = process.env.ADMIN_PASSWORD ?? "admin1234";
+  const configured = process.env.ADMIN_PASSWORD;
+  if (process.env.NODE_ENV === "production" && !configured) {
+    throw new Error("正式環境首次啟動必須設定 ADMIN_PASSWORD，拒絕使用預設密碼建立 admin 帳號。");
+  }
+  const password = configured || "admin1234";
   await createUser(db, { username: "admin", password, name: "系統管理員", role: "admin" });
-  console.log(`已建立預設管理員帳號 admin（密碼：${process.env.ADMIN_PASSWORD ? "依 ADMIN_PASSWORD 設定" : password}），請登入後立即修改。`);
+  console.log(
+    configured
+      ? "已建立管理員帳號 admin（密碼依 ADMIN_PASSWORD 設定），請登入後立即修改。"
+      : `已建立預設管理員帳號 admin（密碼：${password}，僅供開發），請登入後立即修改。`,
+  );
 }
 
 function daysAgo(n: number): string {

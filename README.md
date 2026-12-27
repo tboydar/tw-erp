@@ -1,7 +1,7 @@
 # 台灣 ERP（tw-erp）
 
 以 **Bun + Hono + SQLite** 打造的正體中文 ERP 系統，適合台灣中小企業的進銷存與簡易會計需求。
-伺服器端以 Hono JSX 渲染頁面，不需前端建置流程；資料存在單一 SQLite 檔案，備份只要複製檔案即可。
+伺服器端以 Hono JSX 渲染頁面，不需前端建置流程；資料存在單一 SQLite 檔案（WAL 模式），適合單機或小型團隊自架。此專案仍在早期開發階段，正式上線前請先閱讀〈支援範圍與 Roadmap〉與〈部署與備份〉。
 
 ## 功能
 
@@ -25,12 +25,12 @@
 需求：[Bun](https://bun.sh) 1.1 以上。
 
 ```bash
-pnpm install          # 或 bun install
+bun install           # 安裝相依套件（專案以 Bun 執行）
 bun run db:reset      # 建立資料庫並匯入示範資料（會清除既有資料）
 bun run dev           # 開發模式（熱重載），預設 http://localhost:3000
 ```
 
-示範帳號：
+**僅供開發的示範帳號**（密碼為公開範例值，請勿用於正式環境）：
 
 | 帳號 | 密碼 | 角色 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ bun run dev           # 開發模式（熱重載），預設 http://localhost:30
 | staff | staff1234 | 一般人員 |
 | viewer | viewer1234 | 唯讀檢視 |
 
-若不匯入示範資料，首次啟動時會自動建立 `admin` 帳號（密碼取自 `ADMIN_PASSWORD`，未設定則為 `admin1234`），請登入後立即修改。
+若不匯入示範資料，首次啟動時會自動建立 `admin` 帳號：密碼取自 `ADMIN_PASSWORD`，開發環境未設定時才退回 `admin1234`。`NODE_ENV=production` 時若未設定 `ADMIN_PASSWORD`，啟動會直接失敗，避免正式站台帶著預設密碼上線。建立後請登入並立即修改密碼；`bun run db:reset` 與 `db:seed` 會建立示範帳號，請勿在正式資料庫執行。
 
 ## 指令
 
@@ -58,8 +58,8 @@ bun run dev           # 開發模式（熱重載），預設 http://localhost:30
 | --- | --- | --- |
 | `PORT` | `3000` | 服務埠號 |
 | `DB_PATH` | `data/erp.sqlite` | SQLite 檔案路徑 |
-| `ADMIN_PASSWORD` | `admin1234` | 首次啟動建立的管理員密碼 |
-| `NODE_ENV` | — | 設為 `production` 時 session cookie 加上 `Secure` |
+| `ADMIN_PASSWORD` | 開發環境 `admin1234` | 首次啟動建立的管理員密碼；正式環境必填 |
+| `NODE_ENV` | — | 設為 `production` 時 session cookie 加上 `Secure`，且未設定 `ADMIN_PASSWORD` 時拒絕建立預設管理員 |
 
 ## 會計處理
 
@@ -122,14 +122,54 @@ src/
 test/               bun test 測試
 ```
 
+## 部署與備份
+
+資料庫預設開啟 WAL（`data/erp.sqlite-wal`、`data/erp.sqlite-shm`），**運行中直接複製 `.sqlite` 主檔可能得到不一致或缺少最新交易**。請使用 SQLite 的線上備份：
+
+```bash
+mkdir -p backups
+sqlite3 data/erp.sqlite ".backup 'backups/erp-$(date +%F).sqlite'"
+# 或從 SQLite 匯出乾淨副本（需可寫入目標路徑）
+sqlite3 data/erp.sqlite "VACUUM INTO 'backups/erp-$(date +%F).sqlite';"
+```
+
+若只能在停機時備份，先停止服務或執行 `PRAGMA wal_checkpoint(TRUNCATE);`，再複製主檔與同名的 `-wal`／`-shm`。定期在另一個目錄還原備份並執行 `bun run db:migrate` 驗證可用性。
+
+正式環境建議：
+
+- 設定 `NODE_ENV=production`、高強度 `ADMIN_PASSWORD`，把 `DB_PATH` 指向持久化磁碟（例如 `/var/lib/tw-erp/erp.sqlite`），並限制檔案權限。
+- 應用本身只提供 HTTP；請置於 HTTPS 反向代理（Caddy、Nginx 等）之後，否則 `Secure` session cookie 不會被送出。
+- 使用 systemd、容器或 Bun 程序管理工具保持服務運行；目前未內附 Dockerfile 或 systemd unit。
+- 先以單一程序實例服務同一個 SQLite 檔；需要多實例或高可用時應先評估資料庫與架構調整。
+
+## 支援範圍與 Roadmap
+
+**已支援**：客戶／供應商主檔、商品與庫存（移動平均成本）、採購與銷售單、收付款、複式簿記與手動傳票、試算表、應收帳齡／應付明細、客戶與商品排行、存貨評價、三種角色與 REST API。
+
+**尚未支援（規劃中，非本版本範圍）**：
+
+- 台灣電子發票開立、作廢、折讓與 Turnkey／加值中心介接
+- 營利事業所得稅與 401 營業稅申報書產製、媒體申報檔
+- 薪資計算、勞健保與勞退提繳
+- 多公司、多營利事業、多幣別與匯兌評價
+- 完整台灣標準會計科目表、部門／成本中心與預算
+- 銀行對帳單匯入、固定資產折舊、票據管理
+- 稽核軌跡、細緻權限、MFA／SSO、密碼重設與修改密碼畫面
+- 附件、掃描單據、行動裝置原生 App、排程與通知
+
+Roadmap 以「先讓小型公司能安全地日常記帳」為優先：補齊密碼管理與稽核軌跡、備份／還原文件與指令、科目表匯入，再評估電子發票與稅務申報模組。功能需求歡迎開 issue 討論，但請勿把本專案視為已完成稅務簽證或會計師查核等級的系統。
+
 ## 安全性
 
 - 密碼以 `Bun.password`（argon2id）雜湊
-- Session 存於資料庫，cookie 為 `HttpOnly`、`SameSite=Lax`
+- Session 存於資料庫，cookie 為 `HttpOnly`、`SameSite=Lax`；`NODE_ENV=production` 時加 `Secure`
 - 表單請求以 Hono `csrf` 中介層檢查來源
 - 所有 SQL 皆使用參數化查詢
 - 唯讀角色在伺服器端即拒絕所有寫入請求
+- 正式環境（`NODE_ENV=production`）首次啟動若未設定 `ADMIN_PASSWORD` 會拒絕建立預設管理員
+- 示範帳號與 `db:seed`、`db:reset` 僅供本機展示，請勿在正式資料庫使用
+- 請勿將 `.env`、資料庫檔或備份提交到版本控制
 
 ## 授權
 
-MIT
+MIT（見 [LICENSE](LICENSE)）
