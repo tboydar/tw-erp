@@ -2,8 +2,20 @@
   "name": "tw-erp",
   "version": "0.1.0",
   "description": "正體中文 ERP 系統：Bun + Hono + SQLite",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tboydar/tw-erp.git"
+  },
+  "homepage": "https://github.com/tboydar/tw-erp#readme",
+  "bugs": {
+    "url": "https://github.com/tboydar/tw-erp/issues"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  },
   "scripts": {
     "dev": "bun --hot src/index.ts",
     "start": "bun src/index.ts",
